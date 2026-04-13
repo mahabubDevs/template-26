@@ -1,0 +1,116 @@
+import { model, Schema } from "mongoose";
+import { USER_ROLES } from "../../../enums/user";
+import { IUser, UserModal } from "./user.interface";
+import bcrypt from "bcrypt";
+import config from "../../../config";
+
+const userSchema = new Schema<IUser, UserModal>(
+  {
+    userName: {
+      type: String,
+      required: false,
+        },
+    appId: {
+      type: String,
+      required: false,
+    },
+    role: {
+      type: String,
+      enum: Object.values(USER_ROLES),
+      required: true,
+    },
+    email: {
+      type: String,
+      required: false,
+      unique: true,
+      lowercase: true,
+      sparse: true, // ✅ allow multiple null-safe behavior
+    },
+    password: {
+      type: String,
+      required: false,
+      select: 0,
+      minlength: 8,
+    },
+    location: {
+      type: String,
+      required: false,
+    },
+    profile: {
+      type: String,
+      default:
+        "https://res.cloudinary.com/dzo4husae/image/upload/v1733459922/zfyfbvwgfgshmahyvfyk.png",
+    },
+    verified: {
+      type: Boolean,
+      default: false,
+    },
+    authentication: {
+      type: {
+        isResetPassword: {
+          type: Boolean,
+          default: false,
+        },
+        oneTimeCode: {
+          type: Number,
+          default: null,
+        },
+        expireAt: {
+          type: Date,
+          default: null,
+        },
+      },
+      select: 0,
+    },
+    accountInformation: {
+      status: {
+        type: Boolean,
+        default: false,
+      },
+      stripeAccountId: String,
+      externalAccountId: String,
+      currency: String,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+//
+// ✅ STATIC METHODS
+//
+userSchema.statics.isExistUserById = async function (id: string) {
+  return await this.findById(id);
+};
+
+userSchema.statics.isExistUserByEmail = async function (email: string) {
+  return await this.findOne({ email });
+};
+
+userSchema.statics.isAccountCreated = async function (id: string) {
+  const user: any = await this.findById(id);
+  return user?.accountInformation?.status || false;
+};
+
+userSchema.statics.isMatchPassword = async function (
+  password: string,
+  hashPassword: string
+): Promise<boolean> {
+  return await bcrypt.compare(password, hashPassword);
+};
+
+//
+// ❌ IMPORTANT FIX: NO DB QUERY inside pre-save
+// ❌ removed duplicate email check (handled by unique index)
+//
+userSchema.pre("save", async function () {
+  if (this.isModified("password") && this.password) {
+    this.password = await bcrypt.hash(
+      this.password,
+      Number(config.bcrypt_salt_rounds)
+    );
+  }
+});
+
+export const User = model<IUser, UserModal>("User", userSchema);
